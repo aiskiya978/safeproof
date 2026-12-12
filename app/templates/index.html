@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SafeProof — Manajemen Kasus</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@6.0.0-alpha.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-MKn5NWVBEuQXJE7TSKSgPUmMiSCmVTfCsR+VSSeQpHnoyJQZZFn/kBn+Ht5jZDPQ" crossorigin="anonymous">
+</head>
+<body class="bg-1">
+
+<nav class="navbar bg-inverse theme-inverse mb-4" data-bs-theme="dark">
+    <div class="container">
+        <a class="navbar-brand mb-0 h1" href="{{ url_for('index') }}">SafeProof <small class="fg-3 fs-6">| Stage 2</small></a>
+    </div>
+</nav>
+
+<div class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert theme-{{ category }} alert-dismissible fade show" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <div class="row g-4">
+        <!-- Form Buat Kasus Baru -->
+        <div class="col-md-5">
+            <div class="card shadow-sm">
+                <div class="card-header theme-contrast theme-primary">
+                    <h5 class="mb-0">Buat Kasus Baru</h5>
+                </div>
+                <div class="card-body">
+                    <form method="POST">
+                        <div class="mb-3">
+                            <label for="title" class="form-label">Judul Kasus <span class="fg-danger">*</span></label>
+                            <input type="text" class="form-control" id="title" name="title" placeholder="Contoh: Simulasi Komentar Instagram" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="description" class="form-label">Deskripsi Singkat</label>
+                            <textarea class="form-control" id="description" name="description" rows="3" placeholder="Ringkasan konteks kejadian..."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-solid theme-primary w-100">Simpan Kasus</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Daftar Kasus -->
+        <div class="col-md-7">
+            <div class="card shadow-sm">
+                <div class="card-header bg-2">
+                    <h5 class="mb-0">Daftar Kasus Tersimpan</h5>
+                </div>
+                <div class="card-body">
+                    {% if cases %}
+                        <div class="list-group">
+                            {% for c in cases %}
+                            <a href="{{ url_for('case_detail', case_id=c.id) }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                <div>
+                                    <h6 class="mb-1">{{ c.title }}</h6>
+                                    <small class="fg-2">{{ c.description or 'Tidak ada deskripsi' }}</small><br>
+                                    <small class="fg-3">Dibuat: {{ c.created_at }}</small>
+                                </div>
+                                <span class="badge theme-contrast theme-primary rounded-pill">{{ c.total_evidences }} Bukti</span>
+                            </a>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="fg-2 mb-0">Belum ada kasus. Silakan buat kasus baru.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="module" src="https://cdn.jsdelivr.net/npm/bootstrap@6.0.0-alpha.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-+PW0IDVGGwmpaBQvcXY+W0BcpHpITFB3dSfSoGvDdHtLbrLpSbpGcvtQRM/BJpz+" crossorigin="anonymous"></script>
+</body>
+</html>

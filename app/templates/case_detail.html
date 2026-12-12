@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detail Kasus — {{ case.title }}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@6.0.0-alpha.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-MKn5NWVBEuQXJE7TSKSgPUmMiSCmVTfCsR+VSSeQpHnoyJQZZFn/kBn+Ht5jZDPQ" crossorigin="anonymous">
+</head>
+<body class="bg-1">
+
+<nav class="navbar bg-inverse theme-inverse mb-4" data-bs-theme="dark">
+    <div class="container">
+        <a class="navbar-brand mb-0 h1" href="{{ url_for('index') }}">SafeProof <small class="fg-3 fs-6">| Detail Kasus</small></a>
+        <a href="{{ url_for('index') }}" class="btn btn-outline theme-secondary btn-sm">← Kembali ke Daftar Kasus</a>
+    </div>
+</nav>
+
+<div class="container mb-5">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert theme-{{ category }} alert-dismissible fade show" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <!-- Info Kasus -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h4 class="mb-1">{{ case.title }}</h4>
+            <p class="fg-2 mb-1">{{ case.description or 'Tidak ada deskripsi tambahan.' }}</p>
+            <small class="fg-3">ID Kasus: #{{ case.id }} | Dibuat pada: {{ case.created_at }}</small>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- Form Tambah Bukti -->
+        <div class="col-lg-5">
+            <div class="card shadow-sm">
+                <div class="card-header theme-contrast theme-primary">
+                    <h5 class="mb-0">Tambah Bukti & Catat Kejadian</h5>
+                </div>
+                <div class="card-body">
+                    <form method="POST" enctype="multipart/form-data">
+                        <div class="mb-3">
+                            <label class="form-label">File Bukti <span class="fg-danger">*</span></label>
+                            <input class="form-control" type="file" name="evidence_file" accept=".png,.jpeg,.jpg,.pdf,.webp" required>
+                            <div class="form-text">PNG, JPEG, JPG, PDF, WEBP.</div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Platform</label>
+                            <input type="text" class="form-control" name="platform" placeholder="Misal: Instagram, WhatsApp, TikTok">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Username / Akun Pelaku (Simulasi)</label>
+                            <input type="text" class="form-control" name="perpetrator_username" placeholder="@akun_simulasi">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Waktu Kejadian</label>
+                            <input type="datetime-local" class="form-control" name="incident_date">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Catatan Kronologi</label>
+                            <textarea class="form-control" name="incident_notes" rows="3" placeholder="Jelaskan apa yang terjadi pada bukti ini..."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-solid theme-primary w-100">Simpan Bukti & Generate SHA-256</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Daftar Bukti & Log Aktivitas -->
+        <div class="col-lg-7">
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-2">
+                    <h5 class="mb-0">Daftar Bukti Tersimpan ({{ evidences|length }})</h5>
+                </div>
+                <div class="card-body">
+                    {% if evidences %}
+                        {% for ev in evidences %}
+                        <div class="border rounded p-3 mb-3 bg-body">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <div>
+                                    <h6 class="mb-1">{{ ev.file_name }}</h6>
+                                    <small class="fg-2 d-block">Platform: <strong>{{ ev.platform or '-' }}</strong> | Pelaku: <strong>{{ ev.perpetrator_username or '-' }}</strong></small>
+                                    <small class="fg-2 d-block">Ukuran: {{ ev.file_size }} bytes | Diunggah: {{ ev.uploaded_at }}</small>
+                                </div>
+                                <a href="{{ url_for('verify_evidence', evidence_id=ev.id) }}" class="btn btn-solid theme-success btn-sm">Verify File</a>
+                            </div>
+                            {% if ev.incident_notes %}
+                            <p class="small mt-2 mb-2 p-2 bg-1 rounded">{{ ev.incident_notes }}</p>
+                            {% endif %}
+                            <div class="mt-2">
+                                <small class="fg-3 d-block">SHA-256 Hash Awal:</small>
+                                <code class="small text-break user-select-all">{{ ev.sha256_hash }}</code>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    {% else %}
+                        <p class="fg-2 mb-0">Belum ada bukti yang diunggah pada kasus ini.</p>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Log Aktivitas (Audit Trail) -->
+            <div class="card shadow-sm">
+                <div class="card-header bg-2">
+                    <h6 class="mb-0">Log Aktivitas (Chain of Custody)</h6>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Waktu</th>
+                                    <th>Aksi</th>
+                                    <th>Detail</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for log in logs %}
+                                <tr>
+                                    <td class="small text-nowrap">{{ log.created_at }}</td>
+                                    <td><span class="badge theme-contrast theme-secondary">{{ log.action }}</span></td>
+                                    <td class="small">{{ log.details }}</td>
+                                </tr>
+                                {% else %}
+                                <tr>
+                                    <td colspan="3" class="text-center fg-2 py-3">Belum ada aktivitas tercatat.</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="module" src="https://cdn.jsdelivr.net/npm/bootstrap@6.0.0-alpha.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-+PW0IDVGGwmpaBQvcXY+W0BcpHpITFB3dSfSoGvDdHtLbrLpSbpGcvtQRM/BJpz+" crossorigin="anonymous"></script>
+</body>
+</html>
