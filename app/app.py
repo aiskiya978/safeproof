@@ -62,7 +62,7 @@ def log_activity(cursor, case_id, action, details, evidence_id=None):
 
 
 def allowed_file(filename):
-    return "." in filename and filename.rsplit(".", 1).lower() in ALLOWED_EXTENSIONS
+    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
 
 
 def calculate_sha256_from_path(file_path):
