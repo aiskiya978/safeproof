@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Laporan Bukti Digital - Kasus #{{ case.id }}</title>
+    <link href="https://jsdelivr.net" rel="stylesheet">
+    <style>
+        body {
+            background-color: #e9ecef;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: #212529;
+        }
+        /* Simulasi kertas A4 di layar */
+        .report-paper {
+            background: #ffffff;
+            max-width: 210mm;
+            min-height: 297mm;
+            margin: 25px auto;
+            padding: 20mm;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        }
+        .report-header {
+            border-bottom: 3px solid #212529;
+            padding-bottom: 12px;
+            margin-bottom: 20px;
+        }
+        .section-title {
+            background-color: #f1f3f5;
+            padding: 6px 12px;
+            border-left: 4px solid #0d6efd;
+            font-weight: 700;
+            font-size: 0.95rem;
+            text-transform: uppercase;
+            margin-top: 22px;
+            margin-bottom: 12px;
+        }
+        .hash-box {
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.78rem;
+            word-break: break-all;
+            background-color: #f8f9fa;
+            padding: 4px 6px;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            display: block;
+        }
+        .signature-section {
+            margin-top: 45px;
+            page-break-inside: avoid;
+        }
+
+        /* Aturan khusus saat mencetak atau Save as PDF */
+        @media print {
+            body {
+                background-color: #ffffff;
+                margin: 0;
+                padding: 0;
+            }
+            .report-paper {
+                box-shadow: none;
+                margin: 0;
+                padding: 10mm;
+                max-width: 100%;
+                width: 100%;
+                min-height: auto;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .section-title {
+                background-color: #f1f3f5 !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            tr {
+                page-break-inside: avoid;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Tombol Aksi (Otomatis hilang saat dicetak) -->
+    <div class="container mt-3 no-print text-center">
+        <div class="d-inline-flex gap-2 bg-white p-3 rounded shadow-sm border">
+            <a href="{{ url_for('case_detail', case_id=case.id) }}" class="btn btn-outline-secondary">
+                &larr; Kembali ke Detail Kasus
+            </a>
+            <button onclick="window.print()" class="btn btn-primary fw-bold">
+                🖨️ Cetak / Simpan sebagai PDF
+            </button>
+        </div>
+    </div>
+
+    <!-- Lembar Laporan A4 -->
+    <div class="report-paper">
+        
+        <!-- Kop Laporan -->
+        <div class="report-header d-flex justify-content-between align-items-start">
+            <div>
+                <h2 class="fw-bold mb-0">SAFEPROOF</h2>
+                <p class="text-muted small mb-0">Laporan Preservasi Bukti Digital & Chain of Custody</p>
+            </div>
+            <div class="text-end small">
+                <div><strong>No. Laporan:</strong> SP-{{ "%04d"|format(case.id) }}</div>
+                <div><strong>Waktu Cetak:</strong> {{ generated_at }}</div>
+            </div>
+        </div>
+
+        <!-- Bagian I: Informasi Kasus -->
+        <div class="section-title">I. Informasi Kasus</div>
+        <table class="table table-sm table-borderless mb-0">
+            <tr>
+                <th style="width: 26%;">Judul Kasus</th>
+                <td>: <strong>{{ case.title }}</strong></td>
+            </tr>
+            <tr>
+                <th>Status</th>
+                <td>: <span class="badge bg-dark">{{ case.status|upper }}</span></td>
+            </tr>
+            <tr>
+                <th>Pelapor / Pemilik</th>
+                <td>: {{ case.username or 'Pengguna' }} ({{ case.email or '-' }})</td>
+            </tr>
+            <tr>
+                <th>Tanggal Dibuat</th>
+                <td>: {{ case.created_at }}</td>
+            </tr>
+            <tr>
+                <th>Deskripsi Kejadian</th>
+                <td>: {{ case.description }}</td>
+            </tr>
+        </table>
+
+        <!-- Bagian II: Daftar Barang Bukti & SHA-256 -->
+        <div class="section-title">II. Inventaris Barang Bukti & Hash SHA-256</div>
+        {% if evidences %}
+        <table class="table table-bordered table-sm align-middle" style="font-size: 0.85rem;">
+            <thead class="table-light">
+                <tr>
+                    <th style="width: 4%;" class="text-center">No</th>
+                    <th style="width: 24%;">Nama & Detail File</th>
+                    <th style="width: 28%;">Platform, Pelaku & Kronologi</th>
+                    <th style="width: 44%;">Nilai Hash SHA-256 & Status Integritas</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ev in evidences %}
+                <tr>
+                    <td class="text-center">{{ loop.index }}</td>
+                    <td>
+                        <strong>{{ ev.file_name }}</strong><br>
+                        <span class="text-muted small">Ukuran: {{ ev.file_size }} bytes</span><br>
+                        <span class="text-muted small">Diunggah: {{ ev.uploaded_at }}</span>
+                    </td>
+                    <td>
+                        <div><strong>Platform:</strong> {{ ev.platform or '-' }}</div>
+                        <div><strong>Akun Pelaku:</strong> {{ ev.perpetrator_username or '-' }}</div>
+                        <div class="mt-1 text-muted small">{{ ev.incident_notes or 'Tidak ada catatan.' }}</div>
+                    </td>
+                    <td>
+                        <code class="hash-box">{{ ev.sha256_hash }}</code>
+                        {% if ev.integrity %}
+                            <div class="mt-1">
+                                <strong>Status File:</strong> 
+                                <span class="badge {{ 'bg-danger' if ev.integrity.status == 'TAMPERED' else 'bg-success' }}">
+                                    {{ ev.integrity.label }}
+                                </span>
+                            </div>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="text-muted fst-italic small">Belum ada barang bukti yang diunggah pada kasus ini.</p>
+        {% endif %}
+
+        <!-- Bagian III: Riwayat Chain of Custody -->
+        <div class="section-title">III. Riwayat Penanganan (Chain of Custody)</div>
+        {% if logs %}
+        <table class="table table-bordered table-sm" style="font-size: 0.85rem;">
+            <thead class="table-light">
+                <tr>
+                    <th style="width: 22%;">Waktu</th>
+                    <th style="width: 22%;">Aktivitas</th>
+                    <th style="width: 56%;">Keterangan</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in logs %}
+                <tr>
+                    <td>{{ log.created_at }}</td>
+                    <td><strong>{{ log.action }}</strong></td>
+                    <td>
+                        {{ log.details }}
+                        {% if log.file_name %}
+                            <br><span class="text-muted small">File: <em>{{ log.file_name }}</em></span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="text-muted fst-italic small">Belum ada catatan aktivitas.</p>
+        {% endif %}
+
+        <!-- Bagian IV: Pernyataan & Tanda Tangan -->
+        <div class="signature-section">
+            <p class="small text-muted">
+                <strong>Catatan Integritas:</strong> Nilai hash SHA-256 di atas merupakan sidik jari digital unik yang dihitung saat file diunggah ke SafeProof. Perubahan sekecil apa pun pada isi file akan mengubah nilai hash tersebut saat diverifikasi ulang.
+            </p>
+            <div class="row mt-4 text-center">
+                <div class="col-6">
+                    <p class="mb-5">Pelapor / Pemilik Bukti,</p>
+                    <p class="fw-bold mb-0"><u>{{ case.username or '______________________' }}</u></p>
+                </div>
+                <div class="col-6">
+                    <p class="mb-5">Penerima / Pemeriksa,</p>
+                    <p class="fw-bold mb-0"><u>______________________</u></p>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+</body>
+</html>

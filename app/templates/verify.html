@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Verify Bukti — SafeProof</title>
+    <title>Hasil Cek Integritas — {{ evidence.file_name }}</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@6.0.0-alpha.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-MKn5NWVBEuQXJE7TSKSgPUmMiSCmVTfCsR+VSSeQpHnoyJQZZFn/kBn+Ht5jZDPQ" crossorigin="anonymous">
 </head>
 <body class="bg-1">
@@ -15,78 +15,47 @@
     </div>
 </nav>
 
-<div class="container">
-    <div class="row justify-content-center">
-        <div class="col-md-8">
-            {% with messages = get_flashed_messages(with_categories=true) %}
-              {% if messages %}
-                {% for category, message in messages %}
-                  <div class="alert theme-{{ category }} alert-dismissible fade show" role="alert">
-                    {{ message }}
-                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                  </div>
-                {% endfor %}
-              {% endif %}
-            {% endwith %}
+<div class="container mb-5" style="max-width: 760px;">
+    <div class="card shadow-sm mb-4">
+        <div class="card-header theme-contrast theme-primary">
+            <h5 class="mb-0">Hasil Audit Integritas File Bukti (SHA-256)</h5>
+        </div>
+        <div class="card-body">
+            <p class="mb-1"><strong>Kasus:</strong> {{ evidence.case_title }}</p>
+            <p class="mb-3"><strong>Nama File Bukti:</strong> {{ evidence.file_name }}</p>
 
-            <div class="card shadow-sm mb-4">
-                <div class="card-header theme-contrast theme-primary">
-                    <h5 class="mb-0">Verifikasi Keaslian Bukti (SHA-256)</h5>
+            {% if server_check.status == 'INTACT' %}
+                <div class="alert theme-success mb-3">
+                    <h5 class="alert-heading mb-1">✅ VALID — File Bukti Asli & Tidak Berubah</h5>
+                    <p class="mb-0 small">Sidik jari digital (SHA-256) file yang tersimpan di server <strong>100% cocok</strong> dengan catatan awal di database.</p>
                 </div>
-                <div class="card-body">
-                    <p class="small fg-2 mb-2">
-                        Kasus: <strong>{{ evidence.case_title }}</strong><br>
-                        File Acuan Tersimpan: <strong>{{ evidence.file_name }}</strong>
-                    </p>
-                    <div class="p-2 bg-1 rounded mb-3">
-                        <small class="fg-3 d-block">Hash SHA-256 Terdaftar di Database:</small>
-                        <code class="small text-break">{{ evidence.sha256_hash }}</code>
-                    </div>
-
-                    <form method="POST" enctype="multipart/form-data">
-                        <div class="mb-3">
-                            <label class="form-label">Unggah File yang Ingin Diuji Keasliannya</label>
-                            <input class="form-control" type="file" name="verify_file" accept=".png,.jpeg,.jpg,.pdf,.webp" required>
-                            <div class="form-text">Sistem akan menghitung ulang SHA-256 file ini dan mencocokkannya dengan hash awal.</div>
-                        </div>
-                        <button type="submit" class="btn btn-solid theme-primary">Cek Integritas Sekarang</button>
-                    </form>
+            {% elif server_check.status == 'TAMPERED' %}
+                <div class="alert theme-danger mb-3">
+                    <h5 class="alert-heading mb-1">❌ PERINGATAN — File Telah Diedit / Dimodifikasi!</h5>
+                    <p class="mb-0 small">File fisik di folder server tidak lagi sama dengan bukti asli saat pertama kali diunggah.</p>
                 </div>
-            </div>
-
-            {% if result %}
-            <div class="card shadow-sm border-{{ 'success' if result.is_match else 'danger' }}">
-                <div class="card-header theme-contrast theme-{{ 'success' if result.is_match else 'danger' }}">
-                    <h5 class="mb-0">
-                        {% if result.is_match %}
-                            ✅ VALID — File Asli & Tidak Berubah
-                        {% else %}
-                            ❌ TIDAK COCOK — File Telah Dimodifikasi / Berbeda!
-                        {% endif %}
-                    </h5>
+            {% else %}
+                <div class="alert theme-danger mb-3">
+                    <h5 class="alert-heading mb-1">❌ PERINGATAN — File Hilang dari Server!</h5>
+                    <p class="mb-0 small">File fisik tidak ditemukan lagi di direktori penyimpanan server.</p>
                 </div>
-                <div class="card-body">
-                    <table class="table table-bordered small mb-0">
-                        <tr>
-                            <th style="width: 30%;">File Diuji</th>
-                            <td>{{ result.checked_filename }}</td>
-                        </tr>
-                        <tr>
-                            <th>Waktu Verifikasi</th>
-                            <td>{{ result.checked_at }}</td>
-                        </tr>
-                        <tr>
-                            <th>Hash Terdaftar</th>
-                            <td><code class="text-break">{{ result.original_hash }}</code></td>
-                        </tr>
-                        <tr>
-                            <th>Hash File Uji</th>
-                            <td><code class="text-break">{{ result.uploaded_hash }}</code></td>
-                        </tr>
-                    </table>
-                </div>
-            </div>
             {% endif %}
+
+            <div class="p-3 bg-2 rounded small">
+                <div class="mb-2">
+                    <span class="fg-3 d-block">SHA-256 Awal (Tercatat di Database):</span>
+                    <code class="text-break">{{ evidence.sha256_hash }}</code>
+                </div>
+                <div>
+                    <span class="fg-3 d-block">SHA-256 File di Server Saat Ini ({{ checked_at }}):</span>
+                    <code class="text-break">{{ server_check.current_hash or 'FILE TIDAK DITEMUKAN' }}</code>
+                </div>
+            </div>
+
+            <div class="mt-4 d-flex gap-2">
+                <a href="{{ url_for('verify_evidence', evidence_id=evidence.id) }}" class="btn btn-solid theme-primary">Cek Ulang Sekarang</a>
+                <a href="{{ url_for('case_detail', case_id=evidence.case_id) }}" class="btn btn-outline theme-secondary">Kembali ke Detail Kasus</a>
+            </div>
         </div>
     </div>
 </div>

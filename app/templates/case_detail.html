@@ -8,12 +8,17 @@
 </head>
 <body class="bg-1">
 
-<nav class="navbar bg-inverse theme-inverse mb-4" data-bs-theme="dark">
-    <div class="container">
-        <a class="navbar-brand mb-0 h1" href="{{ url_for('index') }}">SafeProof <small class="fg-3 fs-6">| Detail Kasus</small></a>
-        <a href="{{ url_for('index') }}" class="btn btn-outline theme-secondary btn-sm">← Kembali ke Daftar Kasus</a>
-    </div>
-</nav>
+    <nav class="navbar bg-inverse theme-inverse mb-4" data-bs-theme="dark">
+        <div class="container">
+            <a class="navbar-brand mb-0 h1" href="{{ url_for('index') }}">SafeProof <small class="fg-3 fs-6">| Detail Kasus</small></a>
+            <div class="d-flex gap-2">
+                <a href="{{ url_for('case_report', case_id=case.id) }}" class="btn btn-light btn-sm fw-bold">
+                    📄 Cetak Laporan / PDF
+                </a>
+                <a href="{{ url_for('index') }}" class="btn btn-outline-light btn-sm">&larr; Kembali ke Daftar Kasus</a>
+            </div>
+        </div>
+    </nav>
 
 <div class="container mb-5">
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -27,7 +32,6 @@
       {% endif %}
     {% endwith %}
 
-    <!-- Info Kasus -->
     <div class="card shadow-sm mb-4">
         <div class="card-body">
             <h4 class="mb-1">{{ case.title }}</h4>
@@ -36,8 +40,8 @@
         </div>
     </div>
 
+
     <div class="row g-4">
-        <!-- Form Tambah Bukti -->
         <div class="col-lg-5">
             <div class="card shadow-sm">
                 <div class="card-header theme-contrast theme-primary">
@@ -72,31 +76,47 @@
             </div>
         </div>
 
-        <!-- Daftar Bukti & Log Aktivitas -->
+
         <div class="col-lg-7">
             <div class="card shadow-sm mb-4">
-                <div class="card-header bg-2">
+                <div class="card-header bg-2 d-flex justify-content-between align-items-center">
                     <h5 class="mb-0">Daftar Bukti Tersimpan ({{ evidences|length }})</h5>
+                    {% if evidences %}
+                    <form method="POST" action="{{ url_for('audit_case_files', case_id=case.id) }}" class="m-0">
+                        <button type="submit" class="btn btn-outline theme-warning btn-sm">Audit Folder Server</button>
+                    </form>
+                    {% endif %}
                 </div>
                 <div class="card-body">
                     {% if evidences %}
                         {% for ev in evidences %}
-                        <div class="border rounded p-3 mb-3 bg-body">
+                        <div class="border rounded p-3 mb-3 bg-body border-{{ ev.integrity.badge_theme }}">
                             <div class="d-flex justify-content-between align-items-start">
                                 <div>
-                                    <h6 class="mb-1">{{ ev.file_name }}</h6>
+                                    <h6 class="mb-1">
+                                        {{ ev.file_name }}
+                                        <span class="badge theme-contrast theme-{{ ev.integrity.badge_theme }} ms-1">
+                                            {{ ev.integrity.label }}
+                                        </span>
+                                    </h6>
                                     <small class="fg-2 d-block">Platform: <strong>{{ ev.platform or '-' }}</strong> | Pelaku: <strong>{{ ev.perpetrator_username or '-' }}</strong></small>
                                     <small class="fg-2 d-block">Ukuran: {{ ev.file_size }} bytes | Diunggah: {{ ev.uploaded_at }}</small>
                                 </div>
-                                <a href="{{ url_for('verify_evidence', evidence_id=ev.id) }}" class="btn btn-solid theme-success btn-sm">Verify File</a>
+                                <a href="{{ url_for('verify_evidence', evidence_id=ev.id) }}" class="btn btn-solid theme-primary btn-sm">Verify File Uji</a>
                             </div>
                             {% if ev.incident_notes %}
                             <p class="small mt-2 mb-2 p-2 bg-1 rounded">{{ ev.incident_notes }}</p>
                             {% endif %}
                             <div class="mt-2">
-                                <small class="fg-3 d-block">SHA-256 Hash Awal:</small>
+                                <small class="fg-3 d-block">SHA-256 Hash Awal (Database):</small>
                                 <code class="small text-break user-select-all">{{ ev.sha256_hash }}</code>
                             </div>
+                            {% if ev.integrity.status == 'TAMPERED' %}
+                            <div class="mt-2 p-2 rounded theme-contrast theme-danger">
+                                <small class="d-block fw-bold">SHA-256 File di Server Saat Ini (Berubah!):</small>
+                                <code class="small text-break">{{ ev.integrity.current_hash }}</code>
+                            </div>
+                            {% endif %}
                         </div>
                         {% endfor %}
                     {% else %}
@@ -105,7 +125,7 @@
                 </div>
             </div>
 
-            <!-- Log Aktivitas (Audit Trail) -->
+
             <div class="card shadow-sm">
                 <div class="card-header bg-2">
                     <h6 class="mb-0">Log Aktivitas (Chain of Custody)</h6>

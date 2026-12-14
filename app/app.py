@@ -1,280 +1,505 @@
-import hashlib
 import os
-from datetime import datetime
-from flask import Flask, render_template, request, redirect, url_for, flash
-from werkzeug.utils import secure_filename
+import hashlib
 import mysql.connector
 from mysql.connector import Error
+from datetime import datetime
+from functools import wraps
+from flask import (
+    Flask, render_template, request, redirect,
+    url_for, flash, session, send_from_directory
+)
+from werkzeug.utils import secure_filename
+from werkzeug.security import generate_password_hash, check_password_hash
 
+# ==========================================
+# BAGIAN 1: INISIALISASI, KONFIGURASI & HELPER
+# ==========================================
 app = Flask(__name__)
-app.secret_key = "safeproof-stage2-secret-key"
+app.secret_key = 'safeproof_secret_key_ganti_saat_produksi'
 
-# Konfigurasi folder upload
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads")
+UPLOAD_FOLDER = os.path.join(BASE_DIR, 'uploads')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 
-ALLOWED_EXTENSIONS = {"png", "jpeg", "jpg", "pdf", "webp"}
+app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
+app.config['MAX_CONTENT_LENGTH'] = 32 * 1024 * 1024  # Maksimal 32 MB
 
-#Konfigurasi Koneksi MySQL (Sesuaikan dengan MySQL Docker kamu)
-DB_CONFIG = {
-    "host": "127.0.0.1",
-    "port": 3306,
-    "user": "root",
-    "password": "root",
-    "database": "db_safeproof",
+ALLOWED_EXTENSIONS = {
+    'png', 'jpg', 'jpeg', 'gif', 'webp',
+    'pdf', 'txt', 'doc', 'docx',
+    'mp4', 'mov', 'avi', 'mp3', 'wav', 'zip'
 }
 
+DB_CONFIG = {
+    'host': '127.0.0.1',
+    'port': 3306,
+    'user': 'root',
+    'password': 'root',
+    'database': 'db_safeproof'
+}
+
+
 def get_db_connection():
-    return mysql.connector.connect(**DB_CONFIG)
-
-
-def ensure_demo_user():
-    """Membuat 1 user default jika tabel users masih kosong agar foreign key cases.user_id valid."""
-    conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
-    cursor.execute("SELECT id FROM users LIMIT 1")
-    user = cursor.fetchone()
-    if not user:
-        cursor.execute(
-            "INSERT INTO users (username, email, password_hash) VALUES (%s, %s, %s)",
-            ("demo_student", "demo@safeproof.local", "placeholder_hash_stage2"),
-        )
-        conn.commit()
-        user_id = cursor.lastrowid
-    else:
-        user_id = user["id"]
-    cursor.close()
-    conn.close()
-    return user_id
-
-
-def log_activity(cursor, case_id, action, details, evidence_id=None):
-    """Mencatat jejak audit (audit trail) ke tabel activity_logs."""
-    cursor.execute(
-        """
-        INSERT INTO activity_logs (case_id, evidence_id, action, details)
-        VALUES (%s, %s, %s, %s)
-        """,
-        (case_id, evidence_id, action, details),
-    )
+    try:
+        conn = mysql.connector.connect(**DB_CONFIG)
+        return conn
+    except Error as e:
+        print(f"[DB ERROR] Gagal terhubung ke MySQL: {e}")
+        return None
 
 
 def allowed_file(filename):
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+    if not filename or not isinstance(filename, str):
+        return False
+    if '.' not in filename:
+        return False
+    ext = filename.rsplit('.', 1)[1].lower()
+    return ext in ALLOWED_EXTENSIONS
 
 
-def calculate_sha256_from_path(file_path):
+def calculate_sha256(file_path):
     sha256_hash = hashlib.sha256()
-    with open(file_path, "rb") as f:
-        for byte_block in iter(lambda: f.read(4096), b""):
+    with open(file_path, 'rb') as f:
+        for byte_block in iter(lambda: f.read(4096), b''):
             sha256_hash.update(byte_block)
     return sha256_hash.hexdigest()
 
 
-def calculate_sha256_from_stream(file_stream):
-    """Menghitung SHA-256 langsung dari memori saat verifikasi tanpa menyimpan file ulang."""
-    sha256_hash = hashlib.sha256()
-    for byte_block in iter(lambda: file_stream.read(4096), b""):
-        sha256_hash.update(byte_block)
-    file_stream.seek(0)
-    return sha256_hash.hexdigest()
-
-
-# ==========================================
-# 1. HALAMAN UTAMA: MANAJEMEN KASUS
-# ==========================================
-@app.route("/", methods=["GET", "POST"])
-def index():
+def log_activity(user_id, case_id, evidence_id, action, details=''):
+    conn = get_db_connection()
+    if not conn:
+        return
     try:
-        user_id = ensure_demo_user()
+        cursor = conn.cursor()
+        query = """
+            INSERT INTO activity_logs (user_id, case_id, evidence_id, action, details)
+            VALUES (%s, %s, %s, %s, %s)
+        """
+        cursor.execute(query, (user_id, case_id, evidence_id, action, details))
+        conn.commit()
+    except Error as e:
+        print(f"[LOG ERROR] Gagal menyimpan log aktivitas: {e}")
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def login_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'user_id' not in session:
+            flash('Silakan login terlebih dahulu untuk mengakses halaman ini.', 'warning')
+            return redirect(url_for('login'))
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+# ==========================================
+# BAGIAN 2: AUTENTIKASI (REGISTER, LOGIN, LOGOUT)
+# ==========================================
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+    if 'user_id' in session:
+        return redirect(url_for('index'))
+
+    if request.method == 'POST':
+        username = request.form.get('username', '').strip()
+        email = request.form.get('email', '').strip()
+        password = request.form.get('password', '')
+
+        if not username or not email or not password:
+            flash('Semua kolom wajib diisi.', 'danger')
+            return redirect(url_for('register'))
+
+        hashed_pw = generate_password_hash(password)
+
         conn = get_db_connection()
-        cursor = conn.cursor(dictionary=True)
+        if not conn:
+            flash('Koneksi ke database gagal. Pastikan server MySQL berjalan.', 'danger')
+            return redirect(url_for('register'))
 
-        if request.method == "POST":
-            title = request.form.get("title", "").strip()
-            description = request.form.get("description", "").strip()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                "INSERT INTO users (username, email, password_hash) VALUES (%s, %s, %s)",
+                (username, email, hashed_pw)
+            )
+            conn.commit()
+            flash('Registrasi berhasil! Silakan login.', 'success')
+            return redirect(url_for('login'))
+        except Error as e:
+            flash(f'Gagal mendaftar: {e.msg}', 'danger')
+        finally:
+            cursor.close()
+            conn.close()
 
-            if not title:
-                flash("Judul kasus wajib diisi.", "warning")
+    return render_template('register.html')
+
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if 'user_id' in session:
+        return redirect(url_for('index'))
+
+    if request.method == 'POST':
+        email = request.form.get('email', '').strip()
+        password = request.form.get('password', '')
+
+        conn = get_db_connection()
+        if not conn:
+            flash('Koneksi ke database gagal.', 'danger')
+            return redirect(url_for('login'))
+
+        try:
+            cursor = conn.cursor(dictionary=True)
+            cursor.execute("SELECT * FROM users WHERE email = %s", (email,))
+            user = cursor.fetchone()
+
+            if user and check_password_hash(user['password_hash'], password):
+                session['user_id'] = user['id']
+                session['username'] = user['username']
+                flash(f"Selamat datang kembali, {user['username']}!", 'success')
+                return redirect(url_for('index'))
             else:
-                cursor.execute(
-                    "INSERT INTO cases (user_id, title, description) VALUES (%s, %s, %s)",
-                    (user_id, title, description),
-                )
-                new_case_id = cursor.lastrowid
-                log_activity(cursor, new_case_id, "CREATE_CASE", f"Kasus '{title}' dibuat.")
-                conn.commit()
-                flash("Kasus baru berhasil dibuat!", "success")
-                return redirect(url_for("case_detail", case_id=new_case_id))
+                flash('Email atau password salah.', 'danger')
+        except Error as e:
+            flash(f'Terjadi kesalahan sistem: {e.msg}', 'danger')
+        finally:
+            cursor.close()
+            conn.close()
 
-        cursor.execute(
-            """
+    return render_template('login.html')
+
+
+@app.route('/logout')
+def logout():
+    session.clear()
+    flash('Anda telah keluar dari sistem.', 'info')
+    return redirect(url_for('login'))
+
+
+# ==========================================
+# BAGIAN 3: MANAJEMEN KASUS (DASHBOARD, BUAT KASUS, DETAIL)
+# ==========================================
+@app.route('/')
+@login_required
+def index():
+    conn = get_db_connection()
+    if not conn:
+        flash('Tidak dapat terhubung ke database.', 'danger')
+        return render_template('index.html', cases=[])
+
+    cases = []
+    try:
+        cursor = conn.cursor(dictionary=True)
+        query = """
             SELECT c.*, COUNT(e.id) AS total_evidences
             FROM cases c
             LEFT JOIN evidences e ON c.id = e.case_id
             WHERE c.user_id = %s
             GROUP BY c.id
             ORDER BY c.created_at DESC
-            """,
-            (user_id,),
-        )
+        """
+        cursor.execute(query, (session['user_id'],))
         cases = cursor.fetchall()
+    except Error as e:
+        flash(f'Gagal memuat daftar kasus: {e.msg}', 'danger')
+    finally:
         cursor.close()
         conn.close()
-        return render_template("index.html", cases=cases)
 
+    return render_template('index.html', cases=cases)
+
+
+@app.route('/case/create', methods=['POST'])
+@login_required
+def create_case():
+    title = request.form.get('title', '').strip()
+    description = request.form.get('description', '').strip()
+    incident_date = request.form.get('incident_date') or None
+
+    if not title:
+        flash('Judul kasus tidak boleh kosong.', 'warning')
+        return redirect(url_for('index'))
+
+    conn = get_db_connection()
+    if not conn:
+        flash('Koneksi database gagal.', 'danger')
+        return redirect(url_for('index'))
+
+    try:
+        cursor = conn.cursor()
+        query = """
+            INSERT INTO cases (user_id, title, description, incident_date, status, created_at)
+            VALUES (%s, %s, %s, %s, 'Open', %s)
+        """
+        cursor.execute(query, (session['user_id'], title, description, incident_date, datetime.now()))
+        conn.commit()
+        new_case_id = cursor.lastrowid
+
+        log_activity(session['user_id'], new_case_id, None, 'CREATE_CASE', f'Membuat kasus: {title}')
+        flash('Kasus baru berhasil ditambahkan.', 'success')
     except Error as e:
-        flash(f"Gagal terhubung ke database MySQL: {e}", "danger")
-        return render_template("index.html", cases=[])
+        flash(f'Error saat menyimpan kasus: {e.msg}', 'danger')
+    finally:
+        cursor.close()
+        conn.close()
+
+    return redirect(url_for('index'))
 
 
-# ==========================================
-# 2. DETAIL KASUS: SIMPAN BUKTI & LOG AKTIVITAS
-# ==========================================
-@app.route("/case/<int:case_id>", methods=["GET", "POST"])
+@app.route('/case/<int:case_id>')
+@login_required
 def case_detail(case_id):
     conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
+    if not conn:
+        flash('Koneksi database gagal.', 'danger')
+        return redirect(url_for('index'))
 
-    cursor.execute("SELECT * FROM cases WHERE id = %s", (case_id,))
-    case = cursor.fetchone()
-    if not case:
+    case = None
+    evidences = []
+    logs = []
+
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT * FROM cases WHERE id = %s AND user_id = %s",
+            (case_id, session['user_id'])
+        )
+        case = cursor.fetchone()
+
+        if not case:
+            flash('Kasus tidak ditemukan atau Anda tidak memiliki akses.', 'warning')
+            return redirect(url_for('index'))
+
+        cursor.execute(
+            "SELECT * FROM evidences WHERE case_id = %s ORDER BY uploaded_at DESC",
+            (case_id,)
+        )
+        evidences = cursor.fetchall()
+
+        cursor.execute(
+            "SELECT * FROM activity_logs WHERE case_id = %s ORDER BY created_at DESC",
+            (case_id,)
+        )
+        logs = cursor.fetchall()
+    except Error as e:
+        flash(f'Gagal memuat detail kasus: {e.msg}', 'danger')
+    finally:
         cursor.close()
         conn.close()
-        flash("Kasus tidak ditemukan.", "danger")
-        return redirect(url_for("index"))
 
-    if request.method == "POST":
-        file = request.files.get("evidence_file")
-        platform = request.form.get("platform", "").strip()
-        perpetrator = request.form.get("perpetrator_username", "").strip()
-        incident_date_raw = request.form.get("incident_date", "").strip()
-        incident_notes = request.form.get("incident_notes", "").strip()
+    return render_template('case_detail.html', case=case, evidences=evidences, logs=logs)
 
-        incident_date = incident_date_raw.replace("T", " ") if incident_date_raw else None
 
-        if not file or file.filename == "":
-            flash("Pilih file bukti terlebih dahulu.", "warning")
-        elif not allowed_file(file.filename):
-            flash("Format file tidak didukung. Gunakan PNG, JPEG, JPG, PDF, atau WEBP.", "danger")
-        else:
-            original_name = secure_filename(file.filename)
-            timestamp_prefix = datetime.now().strftime("%Y%m%d_%H%M%S_")
-            saved_filename = timestamp_prefix + original_name
-            file_path = os.path.join(app.config["UPLOAD_FOLDER"], saved_filename)
+# ==========================================
+# BAGIAN 4: BUKTI DIGITAL & LAPORAN SIAP CETAK
+# ==========================================
+@app.route('/case/<int:case_id>/upload', methods=['POST'])
+@login_required
+def upload_evidence(case_id):
+    uploaded_files = request.files.getlist('evidence_file')
+    notes = request.form.get('notes', '').strip()
+
+    if not uploaded_files or uploaded_files[0].filename == '':
+        flash('Pilih minimal satu file bukti untuk diunggah.', 'warning')
+        return redirect(url_for('case_detail', case_id=case_id))
+
+    conn = get_db_connection()
+    if not conn:
+        flash('Koneksi database gagal.', 'danger')
+        return redirect(url_for('case_detail', case_id=case_id))
+
+    success_count = 0
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT id FROM cases WHERE id = %s AND user_id = %s",
+            (case_id, session['user_id'])
+        )
+        if not cursor.fetchone():
+            flash('Akses ditolak.', 'danger')
+            return redirect(url_for('index'))
+
+        for file in uploaded_files:
+            if not file or not file.filename:
+                continue
+
+            if not allowed_file(file.filename):
+                flash(f'Format file "{file.filename}" tidak diizinkan.', 'warning')
+                continue
+
+            original_filename = secure_filename(file.filename)
+            timestamp_prefix = datetime.now().strftime('%Y%m%d_%H%M%S_')
+            stored_filename = f"{timestamp_prefix}{original_filename}"
+            file_path = os.path.join(app.config['UPLOAD_FOLDER'], stored_filename)
+
             file.save(file_path)
 
             file_size = os.path.getsize(file_path)
-            sha256_value = calculate_sha256_from_path(file_path)
-            relative_path = f"uploads/{saved_filename}"
+            sha256_hash = calculate_sha256(file_path)
 
-            cursor.execute(
-                """
+            query = """
                 INSERT INTO evidences
-                (case_id, file_name, file_path, file_size, sha256_hash, platform, perpetrator_username, incident_date, incident_notes)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    case_id,
-                    original_name,
-                    relative_path,
-                    file_size,
-                    sha256_value,
-                    platform or None,
-                    perpetrator or None,
-                    incident_date,
-                    incident_notes or None,
-                ),
-            )
-            evidence_id = cursor.lastrowid
-            log_activity(
-                cursor,
+                (case_id, original_filename, stored_filename, file_size, sha256_hash, notes, uploaded_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """
+            cursor.execute(query, (
                 case_id,
-                "UPLOAD_EVIDENCE",
-                f"Mengunggah '{original_name}' (SHA-256: {sha256_value[:16]}...)",
-                evidence_id=evidence_id,
-            )
+                original_filename,
+                stored_filename,
+                file_size,
+                sha256_hash,
+                notes,
+                datetime.now()
+            ))
             conn.commit()
-            flash("Bukti berhasil disimpan ke database dan hash SHA-256 tercatat!", "success")
-            return redirect(url_for("case_detail", case_id=case_id))
+            evidence_id = cursor.lastrowid
 
-    cursor.execute("SELECT * FROM evidences WHERE case_id = %s ORDER BY uploaded_at DESC", (case_id,))
-    evidences = cursor.fetchall()
+            log_activity(
+                session['user_id'],
+                case_id,
+                evidence_id,
+                'UPLOAD_EVIDENCE',
+                f'Unggah file {original_filename} (SHA-256: {sha256_hash[:16]}...)'
+            )
+            success_count += 1
 
-    cursor.execute("SELECT * FROM activity_logs WHERE case_id = %s ORDER BY created_at DESC", (case_id,))
-    logs = cursor.fetchall()
+        if success_count > 0:
+            flash(f'{success_count} file bukti berhasil diunggah dan di-hash.', 'success')
 
-    cursor.close()
-    conn.close()
-    return render_template("case_detail.html", case=case, evidences=evidences, logs=logs)
-
-
-# ==========================================
-# 3. VERIFIKASI INTEGRITAS FILE (SHA-256)
-# ==========================================
-@app.route("/verify/<int:evidence_id>", methods=["GET", "POST"])
-def verify_evidence(evidence_id):
-    conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
-
-    cursor.execute(
-        """
-        SELECT e.*, c.title AS case_title
-        FROM evidences e
-        JOIN cases c ON e.case_id = c.id
-        WHERE e.id = %s
-        """,
-        (evidence_id,),
-    )
-    evidence = cursor.fetchone()
-    if not evidence:
+    except Error as e:
+        flash(f'Error database saat menyimpan bukti: {e.msg}', 'danger')
+    except Exception as e:
+        flash(f'Terjadi kesalahan saat memproses file: {str(e)}', 'danger')
+    finally:
         cursor.close()
         conn.close()
-        flash("Data bukti tidak ditemukan.", "danger")
-        return redirect(url_for("index"))
 
-    verify_result = None
+    return redirect(url_for('case_detail', case_id=case_id))
 
-    if request.method == "POST":
-        file = request.files.get("verify_file")
-        if not file or file.filename == "":
-            flash("Pilih file yang ingin diverifikasi.", "warning")
+
+@app.route('/evidence/<int:evidence_id>/verify', methods=['POST'])
+@login_required
+def verify_evidence(evidence_id):
+    conn = get_db_connection()
+    if not conn:
+        flash('Koneksi database gagal.', 'danger')
+        return redirect(url_for('index'))
+
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("""
+            SELECT e.* FROM evidences e
+            JOIN cases c ON e.case_id = c.id
+            WHERE e.id = %s AND c.user_id = %s
+        """, (evidence_id, session['user_id']))
+        evidence = cursor.fetchone()
+
+        if not evidence:
+            flash('Data bukti tidak ditemukan atau akses ditolak.', 'danger')
+            return redirect(url_for('index'))
+
+        case_id = evidence['case_id']
+        file_path = os.path.join(app.config['UPLOAD_FOLDER'], evidence['stored_filename'])
+
+        if not os.path.exists(file_path):
+            log_activity(session['user_id'], case_id, evidence_id, 'VERIFY_FAILED', 'File fisik hilang dari server')
+            flash('PERINGATAN: File fisik tidak ditemukan di penyimpanan!', 'danger')
+            return redirect(url_for('case_detail', case_id=case_id))
+
+        current_hash = calculate_sha256(file_path)
+        is_valid = (current_hash == evidence['sha256_hash'])
+
+        if is_valid:
+            log_activity(session['user_id'], case_id, evidence_id, 'VERIFY_SUCCESS', 'Integritas file VALID (SHA-256 cocok)')
+            flash(f"VALID: Integritas file '{evidence['original_filename']}' terjamin utuh.", 'success')
         else:
-            uploaded_hash = calculate_sha256_from_stream(file.stream)
-            is_match = uploaded_hash == evidence["sha256_hash"]
+            log_activity(session['user_id'], case_id, evidence_id, 'VERIFY_TAMPERED', 'Hash tidak cocok! File telah dimodifikasi')
+            flash(f"BAHAYA: Hash file '{evidence['original_filename']}' BERUBAH! Kemungkinan telah dimodifikasi.", 'danger')
 
-            verify_result = {
-                "checked_filename": secure_filename(file.filename),
-                "uploaded_hash": uploaded_hash,
-                "original_hash": evidence["sha256_hash"],
-                "is_match": is_match,
-                "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            }
+        return redirect(url_for('case_detail', case_id=case_id))
 
-            if is_match:
-                log_activity(
-                    cursor,
-                    evidence["case_id"],
-                    "VERIFY_MATCH",
-                    f"Verifikasi COCOK untuk '{evidence['file_name']}' (diuji dengan '{verify_result['checked_filename']}').",
-                    evidence_id=evidence["id"],
-                )
-            else:
-                log_activity(
-                    cursor,
-                    evidence["case_id"],
-                    "VERIFY_MODIFIED",
-                    f"Verifikasi TIDAK COCOK untuk '{evidence['file_name']}'! File uji '{verify_result['checked_filename']}' telah berubah.",
-                    evidence_id=evidence["id"],
-                )
-            conn.commit()
-
-    cursor.close()
-    conn.close()
-    return render_template("verify.html", evidence=evidence, result=verify_result)
+    except Error as e:
+        flash(f'Gagal melakukan verifikasi: {e.msg}', 'danger')
+        return redirect(url_for('index'))
+    finally:
+        cursor.close()
+        conn.close()
 
 
-if __name__ == "__main__":
-    app.run(debug=True, port=5001)
+@app.route('/uploads/<path:filename>')
+@login_required
+def download_file(filename):
+    conn = get_db_connection()
+    if not conn:
+        flash('Koneksi database gagal.', 'danger')
+        return redirect(url_for('index'))
+
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("""
+            SELECT e.id FROM evidences e
+            JOIN cases c ON e.case_id = c.id
+            WHERE e.stored_filename = %s AND c.user_id = %s
+        """, (filename, session['user_id']))
+        if not cursor.fetchone():
+            flash('Anda tidak memiliki izin mengakses file ini.', 'danger')
+            return redirect(url_for('index'))
+    finally:
+        cursor.close()
+        conn.close()
+
+    return send_from_directory(app.config['UPLOAD_FOLDER'], filename, as_attachment=True)
+
+
+@app.route('/case/<int:case_id>/report')
+@login_required
+def case_report(case_id):
+    conn = get_db_connection()
+    if not conn:
+        flash('Koneksi database gagal.', 'danger')
+        return redirect(url_for('index'))
+
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("""
+            SELECT c.*, u.username, u.email
+            FROM cases c
+            JOIN users u ON c.user_id = u.id
+            WHERE c.id = %s AND c.user_id = %s
+        """, (case_id, session['user_id']))
+        case = cursor.fetchone()
+
+        if not case:
+            flash('Kasus tidak ditemukan.', 'warning')
+            return redirect(url_for('index'))
+
+        cursor.execute("SELECT * FROM evidences WHERE case_id = %s ORDER BY uploaded_at ASC", (case_id,))
+        evidences = cursor.fetchall()
+
+        cursor.execute("SELECT * FROM activity_logs WHERE case_id = %s ORDER BY created_at ASC", (case_id,))
+        logs = cursor.fetchall()
+
+        log_activity(session['user_id'], case_id, None, 'GENERATE_REPORT', 'Mencetak laporan kasus')
+
+        return render_template(
+            'report.html',
+            case=case,
+            evidences=evidences,
+            logs=logs,
+            generated_at=datetime.now()
+        )
+    except Error as e:
+        flash(f'Gagal membuat laporan: {e.msg}', 'danger')
+        return redirect(url_for('case_detail', case_id=case_id))
+    finally:
+        cursor.close()
+        conn.close()
+
+
+# ==========================================
+# JALANKAN SERVER
+# ==========================================
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=5001, debug=True)
