@@ -10,7 +10,15 @@
 
 <nav class="navbar bg-inverse theme-inverse mb-4" data-bs-theme="dark">
     <div class="container">
-        <a class="navbar-brand mb-0 h1" href="{{ url_for('index') }}">SafeProof <small class="fg-3 fs-6">| Stage 2</small></a>
+        <a class="navbar-brand mb-0 h1" href="{{ url_for('index') }}">SafeProof <small class="fg-3 fs-6">| Manajemen Kasus</small></a>
+        <div class="d-flex align-items-center gap-2">
+            <a href="{{ url_for('profile') }}" class="btn btn-outline theme-info btn-sm">
+                👤 {{ session.get('username', 'Profil') }}
+            </a>
+            <a href="{{ url_for('logout') }}" class="btn btn-solid theme-danger btn-sm">
+                Logout
+            </a>
+        </div>
     </div>
 </nav>
 
@@ -34,7 +42,7 @@
                     <h5 class="mb-0">Buat Kasus Baru</h5>
                 </div>
                 <div class="card-body">
-                    <form method="POST">
+                    <form method="POST" action="{{ url_for('create_case') }}">
                         <div class="mb-3">
                             <label for="title" class="form-label">Judul Kasus <span class="fg-danger">*</span></label>
                             <input type="text" class="form-control" id="title" name="title" placeholder="Contoh: Simulasi Komentar Instagram" required>

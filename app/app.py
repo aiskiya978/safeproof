@@ -65,6 +65,43 @@ def calculate_sha256(file_path):
     return sha256_hash.hexdigest()
 
 
+def resolve_evidence_path(ev):
+    raw_path = ev.get('file_path') or ev.get('stored_filename') or ''
+    if not raw_path:
+        return ''
+    if os.path.isabs(raw_path) and os.path.exists(raw_path):
+        return raw_path
+    return os.path.join(app.config['UPLOAD_FOLDER'], os.path.basename(raw_path))
+
+
+def check_evidence_integrity(ev):
+    file_path = resolve_evidence_path(ev)
+
+    if not file_path or not os.path.exists(file_path):
+        return {
+            'status': 'MISSING',
+            'label': 'File Hilang',
+            'badge_theme': 'warning',
+            'current_hash': None
+        }
+
+    current_hash = calculate_sha256(file_path)
+    if current_hash == ev.get('sha256_hash'):
+        return {
+            'status': 'VALID',
+            'label': 'Asli (Terverifikasi)',
+            'badge_theme': 'success',
+            'current_hash': current_hash
+        }
+    else:
+        return {
+            'status': 'TAMPERED',
+            'label': 'Berubah / Dimodifikasi',
+            'badge_theme': 'danger',
+            'current_hash': current_hash
+        }
+
+
 def log_activity(user_id, case_id, evidence_id, action, details=''):
     conn = get_db_connection()
     if not conn:
@@ -72,10 +109,10 @@ def log_activity(user_id, case_id, evidence_id, action, details=''):
     try:
         cursor = conn.cursor()
         query = """
-            INSERT INTO activity_logs (user_id, case_id, evidence_id, action, details)
+            INSERT INTO activity_logs (case_id, evidence_id, action, details, created_at)
             VALUES (%s, %s, %s, %s, %s)
         """
-        cursor.execute(query, (user_id, case_id, evidence_id, action, details))
+        cursor.execute(query, (case_id, evidence_id, action, details, datetime.now()))
         conn.commit()
     except Error as e:
         print(f"[LOG ERROR] Gagal menyimpan log aktivitas: {e}")
@@ -95,7 +132,7 @@ def login_required(f):
 
 
 # ==========================================
-# BAGIAN 2: AUTENTIKASI (REGISTER, LOGIN, LOGOUT)
+# BAGIAN 2: AUTENTIKASI & PROFIL USER
 # ==========================================
 @app.route('/register', methods=['GET', 'POST'])
 def register():
@@ -142,7 +179,7 @@ def login():
         return redirect(url_for('index'))
 
     if request.method == 'POST':
-        email = request.form.get('email', '').strip()
+        username = request.form.get('username', '').strip()
         password = request.form.get('password', '')
 
         conn = get_db_connection()
@@ -152,7 +189,7 @@ def login():
 
         try:
             cursor = conn.cursor(dictionary=True)
-            cursor.execute("SELECT * FROM users WHERE email = %s", (email,))
+            cursor.execute("SELECT * FROM users WHERE username = %s", (username,))
             user = cursor.fetchone()
 
             if user and check_password_hash(user['password_hash'], password):
@@ -161,7 +198,7 @@ def login():
                 flash(f"Selamat datang kembali, {user['username']}!", 'success')
                 return redirect(url_for('index'))
             else:
-                flash('Email atau password salah.', 'danger')
+                flash('Username atau password salah.', 'danger')
         except Error as e:
             flash(f'Terjadi kesalahan sistem: {e.msg}', 'danger')
         finally:
@@ -176,6 +213,75 @@ def logout():
     session.clear()
     flash('Anda telah keluar dari sistem.', 'info')
     return redirect(url_for('login'))
+
+
+@app.route('/profile', methods=['GET', 'POST'])
+@login_required
+def profile():
+    conn = get_db_connection()
+    if not conn:
+        flash('Koneksi database gagal.', 'danger')
+        return redirect(url_for('index'))
+
+    user = None
+    stats = {'total_cases': 0, 'total_evidences': 0}
+
+    try:
+        cursor = conn.cursor(dictionary=True)
+
+        if request.method == 'POST':
+            current_password = request.form.get('current_password', '')
+            new_password = request.form.get('new_password', '')
+            confirm_password = request.form.get('confirm_password', '')
+
+            cursor.execute("SELECT * FROM users WHERE id = %s", (session['user_id'],))
+            user_data = cursor.fetchone()
+
+            if not user_data or not check_password_hash(user_data['password_hash'], current_password):
+                flash('Password lama tidak sesuai.', 'danger')
+                return redirect(url_for('profile'))
+
+            if len(new_password) < 6:
+                flash('Password baru minimal 6 karakter.', 'warning')
+                return redirect(url_for('profile'))
+
+            if new_password != confirm_password:
+                flash('Konfirmasi password baru tidak cocok.', 'warning')
+                return redirect(url_for('profile'))
+
+            new_hash = generate_password_hash(new_password)
+            cursor.execute(
+                "UPDATE users SET password_hash = %s WHERE id = %s",
+                (new_hash, session['user_id'])
+            )
+            conn.commit()
+            flash('Password berhasil diperbarui!', 'success')
+            return redirect(url_for('profile'))
+
+        cursor.execute(
+            "SELECT id, username, email, created_at FROM users WHERE id = %s",
+            (session['user_id'],)
+        )
+        user = cursor.fetchone()
+
+        cursor.execute("SELECT COUNT(*) AS total FROM cases WHERE user_id = %s", (session['user_id'],))
+        stats['total_cases'] = cursor.fetchone()['total']
+
+        cursor.execute("""
+            SELECT COUNT(e.id) AS total
+            FROM evidences e
+            JOIN cases c ON e.case_id = c.id
+            WHERE c.user_id = %s
+        """, (session['user_id'],))
+        stats['total_evidences'] = cursor.fetchone()['total']
+
+    except Error as e:
+        flash(f'Gagal memuat profil: {e.msg}', 'danger')
+    finally:
+        cursor.close()
+        conn.close()
+
+    return render_template('profile.html', user=user, stats=stats)
 
 
 # ==========================================
@@ -216,7 +322,6 @@ def index():
 def create_case():
     title = request.form.get('title', '').strip()
     description = request.form.get('description', '').strip()
-    incident_date = request.form.get('incident_date') or None
 
     if not title:
         flash('Judul kasus tidak boleh kosong.', 'warning')
@@ -230,10 +335,10 @@ def create_case():
     try:
         cursor = conn.cursor()
         query = """
-            INSERT INTO cases (user_id, title, description, incident_date, status, created_at)
-            VALUES (%s, %s, %s, %s, 'Open', %s)
+            INSERT INTO cases (user_id, title, description, created_at)
+            VALUES (%s, %s, %s, %s)
         """
-        cursor.execute(query, (session['user_id'], title, description, incident_date, datetime.now()))
+        cursor.execute(query, (session['user_id'], title, description, datetime.now()))
         conn.commit()
         new_case_id = cursor.lastrowid
 
@@ -248,9 +353,12 @@ def create_case():
     return redirect(url_for('index'))
 
 
-@app.route('/case/<int:case_id>')
+@app.route('/case/<int:case_id>', methods=['GET', 'POST'])
 @login_required
 def case_detail(case_id):
+    if request.method == 'POST':
+        return upload_evidence(case_id)
+
     conn = get_db_connection()
     if not conn:
         flash('Koneksi database gagal.', 'danger')
@@ -278,6 +386,11 @@ def case_detail(case_id):
         )
         evidences = cursor.fetchall()
 
+        for ev in evidences:
+            ev['file_name'] = ev.get('file_name') or ev.get('original_filename') or '-'
+            ev['incident_notes'] = ev.get('incident_notes') or ev.get('notes') or ''
+            ev['integrity'] = check_evidence_integrity(ev)
+
         cursor.execute(
             "SELECT * FROM activity_logs WHERE case_id = %s ORDER BY created_at DESC",
             (case_id,)
@@ -293,13 +406,16 @@ def case_detail(case_id):
 
 
 # ==========================================
-# BAGIAN 4: BUKTI DIGITAL & LAPORAN SIAP CETAK
+# BAGIAN 4: BUKTI DIGITAL, VERIFIKASI & LAPORAN SIAP CETAK
 # ==========================================
 @app.route('/case/<int:case_id>/upload', methods=['POST'])
 @login_required
 def upload_evidence(case_id):
     uploaded_files = request.files.getlist('evidence_file')
-    notes = request.form.get('notes', '').strip()
+    platform = request.form.get('platform', '').strip()
+    perpetrator_username = request.form.get('perpetrator_username', '').strip()
+    incident_date = request.form.get('incident_date') or None
+    incident_notes = request.form.get('incident_notes', '').strip()
 
     if not uploaded_files or uploaded_files[0].filename == '':
         flash('Pilih minimal satu file bukti untuk diunggah.', 'warning')
@@ -331,7 +447,7 @@ def upload_evidence(case_id):
 
             original_filename = secure_filename(file.filename)
             timestamp_prefix = datetime.now().strftime('%Y%m%d_%H%M%S_')
-            stored_filename = f"{timestamp_prefix}{original_filename}"
+            stored_filename = f"case{case_id}_{timestamp_prefix}{original_filename}"
             file_path = os.path.join(app.config['UPLOAD_FOLDER'], stored_filename)
 
             file.save(file_path)
@@ -341,16 +457,20 @@ def upload_evidence(case_id):
 
             query = """
                 INSERT INTO evidences
-                (case_id, original_filename, stored_filename, file_size, sha256_hash, notes, uploaded_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                (case_id, file_name, file_path, file_size, sha256_hash,
+                 platform, perpetrator_username, incident_date, incident_notes, uploaded_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """
             cursor.execute(query, (
                 case_id,
                 original_filename,
-                stored_filename,
+                file_path,
                 file_size,
                 sha256_hash,
-                notes,
+                platform,
+                perpetrator_username,
+                incident_date,
+                incident_notes,
                 datetime.now()
             ))
             conn.commit()
@@ -366,7 +486,7 @@ def upload_evidence(case_id):
             success_count += 1
 
         if success_count > 0:
-            flash(f'{success_count} file bukti berhasil diunggah dan di-hash.', 'success')
+            flash(f'{success_count} file bukti berhasil diunggah dan SHA-256 tercatat!', 'success')
 
     except Error as e:
         flash(f'Error database saat menyimpan bukti: {e.msg}', 'danger')
@@ -379,7 +499,54 @@ def upload_evidence(case_id):
     return redirect(url_for('case_detail', case_id=case_id))
 
 
-@app.route('/evidence/<int:evidence_id>/verify', methods=['POST'])
+@app.route('/case/<int:case_id>/audit', methods=['POST'])
+@login_required
+def audit_case_files(case_id):
+    conn = get_db_connection()
+    if not conn:
+        flash('Koneksi database gagal.', 'danger')
+        return redirect(url_for('case_detail', case_id=case_id))
+
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT id FROM cases WHERE id = %s AND user_id = %s",
+            (case_id, session['user_id'])
+        )
+        if not cursor.fetchone():
+            flash('Akses ditolak.', 'danger')
+            return redirect(url_for('index'))
+
+        cursor.execute("SELECT * FROM evidences WHERE case_id = %s", (case_id,))
+        evidences = cursor.fetchall()
+
+        valid_cnt, tampered_cnt, missing_cnt = 0, 0, 0
+        for ev in evidences:
+            status = check_evidence_integrity(ev)['status']
+            if status == 'VALID':
+                valid_cnt += 1
+            elif status == 'TAMPERED':
+                tampered_cnt += 1
+            else:
+                missing_cnt += 1
+
+        summary = f"Audit selesai: {valid_cnt} Asli, {tampered_cnt} Berubah, {missing_cnt} Hilang."
+        log_activity(session['user_id'], case_id, None, 'AUDIT_FILES', summary)
+
+        if tampered_cnt > 0 or missing_cnt > 0:
+            flash(summary, 'danger')
+        else:
+            flash(summary, 'success')
+    except Error as e:
+        flash(f'Gagal menjalankan audit: {e.msg}', 'danger')
+    finally:
+        cursor.close()
+        conn.close()
+
+    return redirect(url_for('case_detail', case_id=case_id))
+
+
+@app.route('/evidence/<int:evidence_id>/verify', methods=['GET', 'POST'])
 @login_required
 def verify_evidence(evidence_id):
     conn = get_db_connection()
@@ -401,9 +568,10 @@ def verify_evidence(evidence_id):
             return redirect(url_for('index'))
 
         case_id = evidence['case_id']
-        file_path = os.path.join(app.config['UPLOAD_FOLDER'], evidence['stored_filename'])
+        display_name = evidence.get('file_name') or evidence.get('original_filename') or 'file'
+        file_path = resolve_evidence_path(evidence)
 
-        if not os.path.exists(file_path):
+        if not file_path or not os.path.exists(file_path):
             log_activity(session['user_id'], case_id, evidence_id, 'VERIFY_FAILED', 'File fisik hilang dari server')
             flash('PERINGATAN: File fisik tidak ditemukan di penyimpanan!', 'danger')
             return redirect(url_for('case_detail', case_id=case_id))
@@ -413,10 +581,10 @@ def verify_evidence(evidence_id):
 
         if is_valid:
             log_activity(session['user_id'], case_id, evidence_id, 'VERIFY_SUCCESS', 'Integritas file VALID (SHA-256 cocok)')
-            flash(f"VALID: Integritas file '{evidence['original_filename']}' terjamin utuh.", 'success')
+            flash(f"VALID: Integritas file '{display_name}' terjamin utuh.", 'success')
         else:
             log_activity(session['user_id'], case_id, evidence_id, 'VERIFY_TAMPERED', 'Hash tidak cocok! File telah dimodifikasi')
-            flash(f"BAHAYA: Hash file '{evidence['original_filename']}' BERUBAH! Kemungkinan telah dimodifikasi.", 'danger')
+            flash(f"BAHAYA: Hash file '{display_name}' BERUBAH! Kemungkinan telah dimodifikasi.", 'danger')
 
         return redirect(url_for('case_detail', case_id=case_id))
 
@@ -441,8 +609,8 @@ def download_file(filename):
         cursor.execute("""
             SELECT e.id FROM evidences e
             JOIN cases c ON e.case_id = c.id
-            WHERE e.stored_filename = %s AND c.user_id = %s
-        """, (filename, session['user_id']))
+            WHERE (e.file_path LIKE %s OR e.file_name = %s) AND c.user_id = %s
+        """, (f"%{filename}", filename, session['user_id']))
         if not cursor.fetchone():
             flash('Anda tidak memiliki izin mengakses file ini.', 'danger')
             return redirect(url_for('index'))
@@ -477,6 +645,10 @@ def case_report(case_id):
 
         cursor.execute("SELECT * FROM evidences WHERE case_id = %s ORDER BY uploaded_at ASC", (case_id,))
         evidences = cursor.fetchall()
+
+        for ev in evidences:
+            ev['file_name'] = ev.get('file_name') or ev.get('original_filename') or '-'
+            ev['incident_notes'] = ev.get('incident_notes') or ev.get('notes') or ''
 
         cursor.execute("SELECT * FROM activity_logs WHERE case_id = %s ORDER BY created_at ASC", (case_id,))
         logs = cursor.fetchall()

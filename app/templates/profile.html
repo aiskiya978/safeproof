@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Profil Akun — SafeProof</title>
+    <link href="https://jsdelivr.net" rel="stylesheet" integrity="sha384-MKn5NWVBEuQXJE7TSKSgPUmMiSCmVTfCsR+VSSeQpHnoyJQZZFn/kBn+Ht5jZDPQ" crossorigin="anonymous">
+</head>
+<body class="bg-1">
+
+    <!-- Navbar -->
+    <nav class="navbar bg-inverse theme-inverse mb-4" data-bs-theme="dark">
+        <div class="container">
+            <a class="navbar-brand mb-0 h1" href="{{ url_for('index') }}">SafeProof <small class="fg-3 fs-6">| Profil User</small></a>
+            <div class="d-flex align-items-center gap-2">
+                <a href="{{ url_for('index') }}" class="btn btn-outline theme-secondary btn-sm">&larr; Daftar Kasus</a>
+                <a href="{{ url_for('logout') }}" class="btn btn-solid theme-danger btn-sm">Logout</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            {% for category, message in messages %}
+              <div class="alert theme-{{ category }} alert-dismissible fade show small" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+              </div>
+            {% endfor %}
+          {% endif %}
+        {% endwith %}
+
+        <div class="row g-4">
+            <!-- Kolom Kiri: Info Akun & Statistik -->
+            <div class="col-md-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header bg-2">
+                        <h5 class="mb-0">Informasi Akun SafeProof</h5>
+                    </div>
+                    <div class="card-body">
+                        <table class="table table-borderless table-sm mb-3">
+                            <tr>
+                                <th style="width: 38%;">Username</th>
+                                <td>: <strong>{{ user.username }}</strong></td>
+                            </tr>
+                            <tr>
+                                <th>Email</th>
+                                <td>: {{ user.email }}</td>
+                            </tr>
+                            <tr>
+                                <th>Bergabung Sejak</th>
+                                <td>: {{ user.created_at or '-' }}</td>
+                            </tr>
+                        </table>
+
+                        <hr>
+                        <div class="row text-center">
+                            <div class="col-6 border-end">
+                                <h4 class="fw-bold mb-0">{{ stats.total_cases }}</h4>
+                                <small class="fg-2">Total Kasus</small>
+                            </div>
+                            <div class="col-6">
+                                <h4 class="fw-bold mb-0">{{ stats.total_evidences }}</h4>
+                                <small class="fg-2">Total Bukti Digital</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kolom Kanan: Form Ganti Password -->
+            <div class="col-md-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header theme-contrast theme-primary">
+                        <h5 class="mb-0">Keamanan — Ganti Password</h5>
+                    </div>
+                    <div class="card-body">
+                        <form method="POST" action="{{ url_for('profile') }}">
+                            <div class="mb-3">
+                                <label class="form-label">Password Lama</label>
+                                <input type="password" name="current_password" class="form-control" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Password Baru</label>
+                                <input type="password" name="new_password" class="form-control" minlength="6" required>
+                                <div class="form-text">Minimal 6 karakter.</div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Konfirmasi Password Baru</label>
+                                <input type="password" name="confirm_password" class="form-control" minlength="6" required>
+                            </div>
+                            <button type="submit" class="btn btn-solid theme-primary w-100">Simpan Password Baru</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="https://jsdelivr.net" integrity="sha384-+PW0IDVGGwmpaBQvcXY+W0BcpHpITFB3dSfSoGvDdHtLbrLpSbpGcvtQRM/BJpz+" crossorigin="anonymous"></script>
+</body>
+</html>

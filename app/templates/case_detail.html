@@ -8,17 +8,25 @@
 </head>
 <body class="bg-1">
 
-    <nav class="navbar bg-inverse theme-inverse mb-4" data-bs-theme="dark">
-        <div class="container">
-            <a class="navbar-brand mb-0 h1" href="{{ url_for('index') }}">SafeProof <small class="fg-3 fs-6">| Detail Kasus</small></a>
-            <div class="d-flex gap-2">
-                <a href="{{ url_for('case_report', case_id=case.id) }}" class="btn btn-light btn-sm fw-bold">
-                    📄 Cetak Laporan / PDF
-                </a>
-                <a href="{{ url_for('index') }}" class="btn btn-outline-light btn-sm">&larr; Kembali ke Daftar Kasus</a>
-            </div>
+<nav class="navbar bg-inverse theme-inverse mb-4" data-bs-theme="dark">
+    <div class="container">
+        <a class="navbar-brand mb-0 h1" href="{{ url_for('index') }}">SafeProof <small class="fg-3 fs-6">| Detail Kasus</small></a>
+        <div class="d-flex align-items-center gap-2">
+            <a href="{{ url_for('case_report', case_id=case.id) }}" class="btn btn-solid theme-inverse btn-sm fw-bold">
+                📄 Cetak Laporan / PDF
+            </a>
+            <a href="{{ url_for('index') }}" class="btn btn-outline theme-secondary btn-sm">
+                &larr; Daftar Kasus
+            </a>
+            <a href="{{ url_for('profile') }}" class="btn btn-outline theme-info btn-sm">
+                👤 {{ session.get('username', 'Profil') }}
+            </a>
+            <a href="{{ url_for('logout') }}" class="btn btn-solid theme-danger btn-sm">
+                Logout
+            </a>
         </div>
-    </nav>
+    </div>
+</nav>
 
 <div class="container mb-5">
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -40,7 +48,6 @@
         </div>
     </div>
 
-
     <div class="row g-4">
         <div class="col-lg-5">
             <div class="card shadow-sm">
@@ -48,7 +55,7 @@
                     <h5 class="mb-0">Tambah Bukti & Catat Kejadian</h5>
                 </div>
                 <div class="card-body">
-                    <form method="POST" enctype="multipart/form-data">
+                    <form method="POST" action="{{ url_for('upload_evidence', case_id=case.id) }}" enctype="multipart/form-data">
                         <div class="mb-3">
                             <label class="form-label">File Bukti <span class="fg-danger">*</span></label>
                             <input class="form-control" type="file" name="evidence_file" accept=".png,.jpeg,.jpg,.pdf,.webp" required>
@@ -75,7 +82,6 @@
                 </div>
             </div>
         </div>
-
 
         <div class="col-lg-7">
             <div class="card shadow-sm mb-4">
@@ -124,7 +130,6 @@
                     {% endif %}
                 </div>
             </div>
-
 
             <div class="card shadow-sm">
                 <div class="card-header bg-2">
