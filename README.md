@@ -10,7 +10,7 @@ Aplikasi ini menggunakan fungsi hash kriptografi **SHA-256** untuk memastikan in
 
 * **Autentikasi & Isolasi Akses Pengguna**: Sistem registrasi, login, logout, pengelolaan profil, serta pembaruan kata sandi (`werkzeug.security`) di mana setiap user hanya dapat mengakses kasus miliknya sendiri.
 * **Manajemen Kasus (*Case Management*)**: Pengelompokan bukti digital berdasarkan masing-masing kasus lengkap dengan judul dan deskripsi insiden.
-* **Unggah Bukti & Pencatatan Metadata**: Mendukung berbagai format file bukti (`PNG`, `JPG`, `JPEG`, `WEBP`, `PDF`, `DOCX`, `MP4`, dll.) disertai catatan platform, akun pelaku (simulasi), waktu kejadian, dan kronologi.
+* **Unggah Bukti & Pencatatan Metadata**: Mendukung berbagai format file bukti (`PNG`, `JPG`, `JPEG`, `WEBP`, `PDF`) disertai catatan platform, akun pelaku (simulasi), waktu kejadian, dan kronologi.
 * **Hashing SHA-256 Otomatis**: Menghitung nilai sidik jari digital (`SHA-256`) dan ukuran file secara otomatis saat bukti diunggah ke server.
 * **Verifikasi Integritas & Audit Folder Server**:
   * **Verify File Uji**: Memeriksa ulang kecocokan hash SHA-256 file fisik saat ini dengan hash awal di database (`VALID`, `TAMPERED`, atau `MISSING`).
