@@ -61,6 +61,8 @@ Aplikasi menggunakan 4 tabel utama di MySQL dengan relasi `Foreign Key`:
 2. **`cases`**: Menyimpan daftar kasus per pengguna (`id`, `user_id`, `title`, `description`, `created_at`).
 3. **`evidences`**: Menyimpan metadata dan hash bukti (`id`, `case_id`, `file_name`, `file_path`, `file_size`, `sha256_hash`, `platform`, `perpetrator_username`, `incident_date`, `incident_notes`, `uploaded_at`).
 4. **`activity_logs`**: Menyimpan jejak audit *Chain of Custody* (`id`, `case_id`, `evidence_id`, `action`, `details`, `created_at`).
+<img width="601" height="431" alt="Screenshot 2026-12-17 at 23 30 01" src="https://github.com/user-attachments/assets/ca67eb3f-c3fa-49a7-9a2e-6465263fae88" />
+
 
 ---
 
